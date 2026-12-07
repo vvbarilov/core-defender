@@ -1,4 +1,6 @@
-export const WORDS = [
+import type { Enemy, GameAction, GameState } from './types.ts';
+
+export const WORDS: readonly string[] = [
   'socket',
   'kernel',
   'buffer',
@@ -20,7 +22,7 @@ export const ARENA_HEIGHT = 460;
 export const BASE_SPEED = 55;
 export const SPAWN_INTERVAL = 2.0;
 
-export function createInitialState() {
+export function createInitialState(): GameState {
   return {
     score: 0,
     lives: 3,
@@ -31,15 +33,18 @@ export function createInitialState() {
   };
 }
 
-export function spawnEnemy(state, randomFn = Math.random) {
+export function spawnEnemy(
+  state: GameState,
+  randomFn: () => number = Math.random
+): GameState {
   if (state.isGameOver) return state;
 
   const wordIndex = Math.floor(randomFn() * WORDS.length);
-  const word = WORDS[wordIndex];
+  const word = WORDS[wordIndex] ?? 'socket';
   const x = Math.round(15 + randomFn() * 70);
   const speed = BASE_SPEED + Math.min(state.score * 0.4, 90);
 
-  const enemy = {
+  const enemy: Enemy = {
     id: state.nextId,
     word,
     x,
@@ -54,7 +59,7 @@ export function spawnEnemy(state, randomFn = Math.random) {
   };
 }
 
-export function submitWord(state, rawInput) {
+export function submitWord(state: GameState, rawInput: string): GameState {
   if (state.isGameOver) return state;
 
   const targetWord = rawInput.trim().toLowerCase();
@@ -72,16 +77,14 @@ export function submitWord(state, rawInput) {
 
   if (targetIndex === -1) return state;
 
-  const updatedEnemies = state.enemies.filter((_, idx) => idx !== targetIndex);
-
   return {
     ...state,
     score: state.score + 10,
-    enemies: updatedEnemies,
+    enemies: state.enemies.filter((_, idx) => idx !== targetIndex),
   };
 }
 
-export function removeEnemyById(state, id) {
+export function removeEnemyById(state: GameState, id: number): GameState {
   if (state.isGameOver) return state;
 
   const exists = state.enemies.some((e) => e.id === id);
@@ -94,20 +97,24 @@ export function removeEnemyById(state, id) {
   };
 }
 
-export function tick(state, dt, randomFn = Math.random) {
+export function tick(
+  state: GameState,
+  dt: number,
+  randomFn: () => number = Math.random
+): GameState {
   if (state.isGameOver) return state;
 
   const safeDt = Math.min(Math.max(dt, 0), 0.1);
-  let nextState = { ...state };
+  let nextState: GameState = state;
+  let nextSpawnTimer = nextState.spawnTimer + safeDt;
 
-  nextState.spawnTimer += safeDt;
-  if (nextState.spawnTimer >= SPAWN_INTERVAL) {
-    nextState.spawnTimer -= SPAWN_INTERVAL;
+  if (nextSpawnTimer >= SPAWN_INTERVAL) {
+    nextSpawnTimer -= SPAWN_INTERVAL;
     nextState = spawnEnemy(nextState, randomFn);
   }
 
   let livesLost = 0;
-  const survivingEnemies = [];
+  const survivingEnemies: Enemy[] = [];
 
   for (const enemy of nextState.enemies) {
     const nextY = enemy.y + enemy.speed * safeDt;
@@ -122,8 +129,22 @@ export function tick(state, dt, randomFn = Math.random) {
 
   return {
     ...nextState,
+    spawnTimer: nextSpawnTimer,
     enemies: survivingEnemies,
     lives: nextLives,
     isGameOver: nextLives === 0,
   };
+}
+
+export function gameReducer(state: GameState, action: GameAction): GameState {
+  switch (action.type) {
+    case 'TICK':
+      return tick(state, action.dt, action.randomFn);
+    case 'SUBMIT_WORD':
+      return submitWord(state, action.rawInput);
+    case 'REMOVE_ENEMY':
+      return removeEnemyById(state, action.id);
+    case 'RESET':
+      return spawnEnemy(createInitialState(), action.randomFn);
+  }
 }

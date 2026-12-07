@@ -1,7 +1,8 @@
 import { z } from 'zod';
-import { createInitialState } from './engine.js';
+import { createInitialState, spawnEnemy } from './engine.ts';
+import type { GameState } from './types.ts';
 
-const STORAGE_KEY = 'core_defender_save_v1';
+const STORAGE_KEY = 'core_defender_save_v2';
 
 const EnemySchema = z.object({
   id: z.number().int().positive(),
@@ -20,7 +21,7 @@ const GameStateSchema = z.object({
   isGameOver: z.boolean(),
 });
 
-export function saveGameState(state) {
+export function saveGameState(state: GameState): void {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
@@ -28,26 +29,33 @@ export function saveGameState(state) {
   }
 }
 
-export function loadGameState() {
+export function loadInitialGameState(): GameState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createInitialState();
+    if (!raw) {
+      return spawnEnemy(createInitialState());
+    }
 
-    const parsedJson = JSON.parse(raw);
+    const parsedJson: unknown = JSON.parse(raw);
     const result = GameStateSchema.safeParse(parsedJson);
 
     if (!result.success) {
       localStorage.removeItem(STORAGE_KEY);
-      return createInitialState();
+      return spawnEnemy(createInitialState());
     }
 
-    return result.data;
+    const loaded: GameState = result.data;
+    if (loaded.enemies.length === 0 && !loaded.isGameOver) {
+      return spawnEnemy(loaded);
+    }
+
+    return loaded;
   } catch {
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {
       // Игнорируем
     }
-    return createInitialState();
+    return spawnEnemy(createInitialState());
   }
 }
